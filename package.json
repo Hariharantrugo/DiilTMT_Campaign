@@ -1,0 +1,12 @@
+{
+  "name": "diil-tmt-whatsapp-campaign",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Diil TMT WhatsApp Campaign — React + NestJS + MongoDB",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run start:dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build"
+  }
+}
