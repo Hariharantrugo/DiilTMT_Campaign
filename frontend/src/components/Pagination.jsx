@@ -108,7 +108,7 @@ export default function Pagination({
   );
 }
 
-export function usePagination(items, initialPageSize = 10) {
+export function usePagination(items, initialPageSize = 5) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
 

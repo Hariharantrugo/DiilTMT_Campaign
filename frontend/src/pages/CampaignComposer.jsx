@@ -29,6 +29,7 @@ export default function CampaignComposer({ type }) {
   const meta = TYPE_META[type];
   const [customers, setCustomers] = useState([]);
   const [selected, setSelected] = useState([]);
+  const [customerSearch, setCustomerSearch] = useState('');
   const [templates, setTemplates] = useState(null);
   const [title, setTitle] = useState('');
   const [messageTemplate, setMessageTemplate] = useState('');
@@ -38,12 +39,25 @@ export default function CampaignComposer({ type }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
-  const customerPagination = usePagination(customers, 10);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.name?.toLowerCase().includes(q) ||
+        c.whatsappNumber?.toLowerCase().includes(q) ||
+        String(c.outstandingAmount ?? '').includes(q),
+    );
+  }, [customers, customerSearch]);
+
+  const customerPagination = usePagination(filteredCustomers, 5);
   const resultItems = result?.results || [];
-  const resultPagination = usePagination(resultItems, 10);
+  const resultPagination = usePagination(resultItems, 5);
 
   useEffect(() => {
     setSelected([]);
+    setCustomerSearch('');
     setPreview(null);
     setResult(null);
     setError('');
@@ -67,9 +81,19 @@ export default function CampaignComposer({ type }) {
       .catch((err) => setError(err.response?.data?.message || 'Failed to load data'));
   }, [type]);
 
-  const allSelected = useMemo(
-    () => customers.length > 0 && selected.length === customers.length,
-    [customers, selected],
+  useEffect(() => {
+    customerPagination.setPage(1);
+  }, [customerSearch, customerPagination.setPage]);
+
+  const filteredIds = useMemo(
+    () => filteredCustomers.map((c) => c._id),
+    [filteredCustomers],
+  );
+
+  const allFilteredSelected = useMemo(
+    () =>
+      filteredIds.length > 0 && filteredIds.every((id) => selected.includes(id)),
+    [filteredIds, selected],
   );
 
   const toggle = (id) => {
@@ -79,7 +103,11 @@ export default function CampaignComposer({ type }) {
   };
 
   const onToggleAll = () => {
-    setSelected(allSelected ? [] : customers.map((c) => c._id));
+    if (allFilteredSelected) {
+      setSelected((prev) => prev.filter((id) => !filteredIds.includes(id)));
+      return;
+    }
+    setSelected((prev) => [...new Set([...prev, ...filteredIds])]);
   };
 
   const onPreview = async () => {
@@ -209,10 +237,23 @@ export default function CampaignComposer({ type }) {
 
         <section className="panel">
           <div className="panel-toolbar">
-            <h3>Select customers</h3>
-            <button type="button" className="ghost-btn" onClick={onToggleAll}>
-              {allSelected ? 'Clear all' : 'Select all'}
-            </button>
+            <h3>
+              Select customers
+              {selected.length > 0 ? ` (${selected.length})` : ''}
+            </h3>
+            <div className="toolbar-search">
+              <input
+                className="search-input"
+                type="search"
+                placeholder="Search name or number"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                aria-label="Search customers"
+              />
+              <button type="button" className="ghost-btn" onClick={onToggleAll}>
+                {allFilteredSelected ? 'Clear all' : 'Select all'}
+              </button>
+            </div>
           </div>
           <div className="customer-checklist">
             {customerPagination.pagedItems.map((c) => (
@@ -233,6 +274,9 @@ export default function CampaignComposer({ type }) {
             ))}
             {!customers.length && (
               <p className="muted">Add customers first from the Customers screen.</p>
+            )}
+            {customers.length > 0 && !filteredCustomers.length && (
+              <p className="muted">No customers match your search.</p>
             )}
           </div>
           <Pagination

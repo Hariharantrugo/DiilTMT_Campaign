@@ -48,7 +48,7 @@ export default function Customers() {
   const [loading, setLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const { page, pageSize, total, pagedItems, setPage, setPageSize } =
-    usePagination(customers, 10);
+    usePagination(customers, 5);
 
   const load = async (q = search) => {
     const { data } = await api.get('/customers', { params: { search: q || undefined } });

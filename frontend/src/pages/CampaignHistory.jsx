@@ -35,9 +35,9 @@ export default function CampaignHistory() {
   }, [campaigns, search]);
 
   const { page, pageSize, total, pagedItems, setPage, setPageSize } =
-    usePagination(filteredCampaigns, 10);
+    usePagination(filteredCampaigns, 5);
   const resultItems = selected?.results || [];
-  const resultPagination = usePagination(resultItems, 10);
+  const resultPagination = usePagination(resultItems, 5);
 
   useEffect(() => {
     api

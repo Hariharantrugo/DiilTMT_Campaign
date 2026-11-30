@@ -1,13 +1,19 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function SignIn() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const sessionExpired = useMemo(
+    () => searchParams.get('session') === 'expired',
+    [searchParams],
+  );
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -15,7 +21,7 @@ export default function SignIn() {
     setLoading(true);
     try {
       await signIn(form.email, form.password);
-      navigate('/');
+      navigate('/', { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to sign in');
     } finally {
@@ -39,6 +45,11 @@ export default function SignIn() {
         <form className="auth-form" onSubmit={onSubmit}>
           <p className="eyebrow">Management access</p>
           <h2>Sign in</h2>
+          {sessionExpired && (
+            <p className="form-error">
+              Your session has expired. Please sign in again.
+            </p>
+          )}
           <label>
             Email
             <input
