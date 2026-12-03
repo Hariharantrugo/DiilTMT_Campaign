@@ -162,6 +162,9 @@ export default function CampaignHistory() {
                   <strong>{selected.sentCount}</strong> · Failed{' '}
                   <strong>{selected.failedCount}</strong>
                 </p>
+                {selected.deliveryNote && (
+                  <p className="hint">{selected.deliveryNote}</p>
+                )}
                 {selected.livePricePerMt != null && (
                   <p>Live price / MT: ₹{Number(selected.livePricePerMt).toLocaleString('en-IN')}</p>
                 )}

@@ -4,7 +4,9 @@ export function decodeJwtPayload(token) {
   try {
     const part = token.split('.')[1];
     if (!part) return null;
-    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    let base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4;
+    if (pad) base64 += '='.repeat(4 - pad);
     const json = decodeURIComponent(
       atob(base64)
         .split('')
@@ -17,11 +19,19 @@ export function decodeJwtPayload(token) {
   }
 }
 
+/** Expiry in milliseconds, or null when the token has no readable exp claim. */
+export function tokenExpiryMs(token) {
+  const exp = decodeJwtPayload(token)?.exp;
+  if (typeof exp !== 'number' || !Number.isFinite(exp)) return null;
+  return exp > 1e12 ? exp : exp * 1000;
+}
+
 export function isTokenExpired(token) {
-  const payload = decodeJwtPayload(token);
-  if (!payload?.exp) return !token;
-  // Small skew so we treat near-expiry as expired
-  return payload.exp * 1000 <= Date.now() + 1000;
+  if (!token) return true;
+  const expMs = tokenExpiryMs(token);
+  // Keep the session when expiry cannot be read; the API rejects a bad token.
+  if (expMs == null) return false;
+  return expMs <= Date.now() + 5000;
 }
 
 export function clearStoredAuth() {

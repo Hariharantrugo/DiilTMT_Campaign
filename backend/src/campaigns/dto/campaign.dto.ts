@@ -68,6 +68,12 @@ export class PreviewMessageDto {
 export const DEFAULT_PAYMENT_TEMPLATE =
   'Hii {customerName}, your payment is still pending. Please complete it by day {dueDay}-({outstandingAmount}). The next dispatch will not be processed until payment is received.';
 
+/** Body-only utility template. Delivered without the customer messaging first. */
+export const UTILITY_PAYMENT_TEMPLATE_NAME = 'diil_tmt_payment_due';
+
+export const UTILITY_PAYMENT_TEMPLATE =
+  'Hello {customerName}, your Diil TMT payment is still pending. Please complete it by {dueDay}. Pending amount: INR {outstandingAmount}. The next dispatch will be processed only after this payment is received.';
+
 export const DEFAULT_LIVE_PRICE_TEMPLATE =
   'Dear {customerName}, Diil TMT live steel price update from Hyderabad: ₹{livePricePerMt} per MT. Contact us for bulk orders and dispatch.';
 

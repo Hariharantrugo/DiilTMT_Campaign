@@ -3,7 +3,7 @@ import api from '../api/client';
 import ConfirmModal from '../components/ConfirmModal';
 import Pagination, { usePagination } from '../components/Pagination';
 import { DeleteIcon, EditIcon } from '../components/IconButtons';
-import { MONTHS, formatDueDay, parseDueDay } from '../utils/dueDay';
+import { MONTHS, displayDueDay, formatDueDay, parseDueDay } from '../utils/dueDay';
 
 const emptyForm = {
   name: '',
@@ -36,6 +36,16 @@ function toMobile10(value) {
 
 function isValidMobile10(value) {
   return /^[6-9]\d{9}$/.test(toMobile10(value));
+}
+
+function DueLabel({ value }) {
+  const due = displayDueDay(value);
+  if (!due) return value || '—';
+  return (
+    <span className="due-label">
+      {due.day} {due.month}
+    </span>
+  );
 }
 
 export default function Customers() {
@@ -332,7 +342,9 @@ export default function Customers() {
                     <td>{c.name}</td>
                     <td>{toMobile10(c.whatsappNumber) || c.whatsappNumber}</td>
                     <td>{formatINR(c.outstandingAmount)}</td>
-                    <td>{c.dueDay || '—'}</td>
+                    <td>
+                      <DueLabel value={c.dueDay} />
+                    </td>
                     <td>
                       <div className="row-actions">
                         <button

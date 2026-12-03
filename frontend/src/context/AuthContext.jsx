@@ -9,24 +9,33 @@ import {
 import api from '../api/client';
 import {
   clearStoredAuth,
-  decodeJwtPayload,
   isTokenExpired,
   SESSION_EXPIRED_EVENT,
+  tokenExpiryMs,
 } from '../utils/token';
 
 const AuthContext = createContext(null);
 
+function readStoredUser() {
+  try {
+    const raw = localStorage.getItem('diil_user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readInitialAuth() {
-  const storedToken = localStorage.getItem('diil_token');
-  if (!storedToken || isTokenExpired(storedToken)) {
-    clearStoredAuth();
+  try {
+    const storedToken = localStorage.getItem('diil_token');
+    if (!storedToken || isTokenExpired(storedToken)) {
+      clearStoredAuth();
+      return { token: null, user: null };
+    }
+    return { token: storedToken, user: readStoredUser() };
+  } catch {
     return { token: null, user: null };
   }
-  const raw = localStorage.getItem('diil_user');
-  return {
-    token: storedToken,
-    user: raw ? JSON.parse(raw) : null,
-  };
 }
 
 function redirectToExpiredLogin() {
@@ -76,28 +85,35 @@ export function AuthProvider({ children }) {
   }, [clearAuth]);
 
   // When JWT expires in an open tab, always send user to the login screen.
+  // Browsers run setTimeout immediately if the delay exceeds 2^31-1 ms, so a
+  // long-lived session is rechecked in chunks instead of logging the user out.
   useEffect(() => {
     if (!token) return undefined;
 
-    const payload = decodeJwtPayload(token);
-    if (!payload?.exp) {
-      clearAuth();
-      redirectToExpiredLogin();
-      return undefined;
-    }
+    const expMs = tokenExpiryMs(token);
+    if (expMs == null) return undefined;
 
-    const msUntilExpiry = payload.exp * 1000 - Date.now();
-    if (msUntilExpiry <= 0) {
-      clearAuth();
-      redirectToExpiredLogin();
-      return undefined;
-    }
+    const maxDelay = 2147483647;
+    let timer = 0;
 
-    const timer = window.setTimeout(() => {
-      clearAuth();
-      redirectToExpiredLogin();
-    }, msUntilExpiry + 250);
+    const arm = () => {
+      const remaining = expMs - Date.now();
+      if (remaining <= 0) {
+        clearAuth();
+        redirectToExpiredLogin();
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (expMs - Date.now() <= 0) {
+          clearAuth();
+          redirectToExpiredLogin();
+        } else {
+          arm();
+        }
+      }, Math.min(remaining + 250, maxDelay));
+    };
 
+    arm();
     return () => window.clearTimeout(timer);
   }, [token, clearAuth]);
 

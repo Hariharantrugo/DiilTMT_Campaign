@@ -15,7 +15,7 @@ import { JwtStrategy } from './jwt.strategy';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET'),
+        secret: config.get<string>('JWT_SECRET') || 'fallback-secret',
         signOptions: {
           expiresIn: (config.get<string>('JWT_EXPIRES_IN') || '7d') as `${number}d`,
         },

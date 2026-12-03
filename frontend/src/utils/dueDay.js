@@ -13,6 +13,21 @@ export const MONTHS = [
   'December',
 ];
 
+export const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 const MONTH_ALIASES = {
   jan: 1,
   january: 1,
@@ -43,6 +58,16 @@ const MONTH_ALIASES = {
 export function formatDueDay(day, month) {
   if (!day || !month) return '';
   return `${Number(day)} ${MONTHS[Number(month) - 1]}`;
+}
+
+/** Table label: day and short month on one line, e.g. "10 Dec". */
+export function displayDueDay(value) {
+  const parsed = parseDueDay(value);
+  if (!parsed.day || !parsed.month) return null;
+  return {
+    day: String(Number(parsed.day)),
+    month: SHORT_MONTHS[Number(parsed.month) - 1] || '',
+  };
 }
 
 export function parseDueDay(value) {

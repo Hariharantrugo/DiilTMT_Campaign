@@ -113,6 +113,17 @@ export class WhatsappService {
 
   private cachedHeaderMediaId: string | null = null;
 
+  private templateListCache: {
+    at: number;
+    result: {
+      ok: boolean;
+      wabaId?: string;
+      phoneLookup?: unknown;
+      data: Array<Record<string, unknown>>;
+      error?: string;
+    };
+  } | null = null;
+
   private get templateHeaderImageLink() {
     return (
       this.config.get<string>('WHATSAPP_TEMPLATE_HEADER_IMAGE_URL') || ''
@@ -125,32 +136,55 @@ export class WhatsappService {
     ).trim();
   }
 
+  /**
+   * Production often starts Node inside backend/dist, so a relative
+   * assets/ path must also be checked against the backend folder.
+   */
+  private headerImageCandidates(configured?: string): string[] {
+    const relative = configured || path.join('assets', 'diil-tmt-header.jpg');
+    const candidates: string[] = [];
+    const add = (candidate: string) => {
+      const resolved = path.resolve(candidate);
+      if (!candidates.includes(resolved)) candidates.push(resolved);
+    };
+
+    if (configured && path.isAbsolute(configured)) {
+      add(configured);
+    }
+    add(path.resolve(process.cwd(), relative));
+    add(path.resolve(process.cwd(), '..', relative));
+    add(path.resolve(__dirname, '..', '..', relative));
+    add(path.resolve(__dirname, '..', '..', '..', relative));
+    return candidates;
+  }
+
   private get templateHeaderImagePath() {
     const configured = (
       this.config.get<string>('WHATSAPP_TEMPLATE_HEADER_IMAGE_PATH') || ''
     ).trim();
-    if (configured) {
-      return path.isAbsolute(configured)
-        ? configured
-        : path.resolve(process.cwd(), configured);
-    }
-    return path.resolve(process.cwd(), 'assets', 'diil-tmt-header.jpg');
+    const candidates = this.headerImageCandidates(configured || undefined);
+    return (
+      candidates.find((candidate) => fs.existsSync(candidate)) || candidates[0]
+    );
   }
 
   /**
    * Upload local Diil header image to WhatsApp Media API and return media id.
    */
   async uploadHeaderImage(filePath?: string) {
-    const resolved = filePath
-      ? path.isAbsolute(filePath)
-        ? filePath
-        : path.resolve(process.cwd(), filePath)
-      : this.templateHeaderImagePath;
+    const candidates = filePath
+      ? this.headerImageCandidates(filePath)
+      : this.headerImageCandidates(
+          (
+            this.config.get<string>('WHATSAPP_TEMPLATE_HEADER_IMAGE_PATH') || ''
+          ).trim() || undefined,
+        );
+    const resolved = candidates.find((candidate) => fs.existsSync(candidate));
 
-    if (!fs.existsSync(resolved)) {
+    if (!resolved) {
       return {
         ok: false,
-        error: `Header image not found at ${resolved}`,
+        error: `Header image not found. Looked in: ${candidates.join(' | ')}`,
       };
     }
     if (!this.phoneId || !this.token) {
@@ -239,8 +273,13 @@ export class WhatsappService {
 
     const components: Array<Record<string, unknown>> = [];
 
-    // IMAGE header required when template was created with a media header sample
-    if (!isHelloWorld) {
+    // Attach an image header only when this approved template actually has one.
+    // A body-only utility template is rejected by Meta if we send a header.
+    const headerFormat = await this.headerFormatFor(templateName, lang);
+    const attachImage =
+      headerFormat === 'IMAGE' || (headerFormat === 'UNKNOWN' && !isHelloWorld);
+
+    if (attachImage) {
       const header = await this.resolveHeaderImage();
       if (header.error) {
         return {
@@ -363,11 +402,39 @@ export class WhatsappService {
     }
   }
 
-  /** Collect candidate WABA ids from env + phone lookup. */
+  /**
+   * Phone health_status carries the real WABA id.
+   * WHATSAPP_BUSINESS_ACCOUNT_ID is sometimes set to the Business Manager id, which cannot list templates.
+   */
+  private async wabaIdFromPhoneHealth(): Promise<string | undefined> {
+    if (!this.phoneId || !this.token) return undefined;
+    try {
+      const response = await axios.get(
+        `https://graph.facebook.com/${this.version}/${this.phoneId}`,
+        {
+          headers: this.authHeaders(),
+          params: { fields: 'health_status' },
+          timeout: 30000,
+        },
+      );
+      const entities = response.data?.health_status?.entities as
+        | Array<{ entity_type?: string; id?: string }>
+        | undefined;
+      return entities?.find((entity) => entity.entity_type === 'WABA')?.id;
+    } catch (error: unknown) {
+      this.logger.warn(`WABA lookup failed: ${this.extractError(error)}`);
+      return undefined;
+    }
+  }
+
+  /** Collect candidate WABA ids. Real WABA from the phone is tried before the env id. */
   async candidateWabaIds(): Promise<{ ids: string[]; phoneLookup?: unknown; errors: string[] }> {
     const ids: string[] = [];
     const errors: string[] = [];
-    if (this.wabaId) ids.push(this.wabaId);
+
+    const healthWaba = await this.wabaIdFromPhoneHealth();
+    if (healthWaba) ids.push(healthWaba);
+    if (this.wabaId && !ids.includes(this.wabaId)) ids.push(this.wabaId);
 
     const phone = await this.lookupPhoneAccount();
     if (phone.ok) {
@@ -384,6 +451,13 @@ export class WhatsappService {
   }
 
   async listTemplates() {
+    if (
+      this.templateListCache &&
+      Date.now() - this.templateListCache.at < 60_000
+    ) {
+      return this.templateListCache.result;
+    }
+
     if (!this.token) {
       return {
         ok: false,
@@ -411,17 +485,20 @@ export class WhatsappService {
             headers: this.authHeaders(),
             params: {
               limit: 100,
-              fields: 'name,status,language,category,id',
+              fields: 'name,status,language,category,id,components',
             },
             timeout: 30000,
           },
         );
-        return {
-          ok: true,
+        const result = {
+          ok: true as const,
           wabaId,
           phoneLookup,
-          data: response.data?.data || [],
+          data: (response.data?.data || []) as Array<Record<string, unknown>>,
+          error: undefined as string | undefined,
         };
+        this.templateListCache = { at: Date.now(), result };
+        return result;
       } catch (error: unknown) {
         attemptErrors.push(`${wabaId}: ${this.extractError(error)}`);
       }
@@ -435,6 +512,46 @@ export class WhatsappService {
     };
   }
 
+  /** Approved template record, if Meta returned it. */
+  async findTemplate(name: string, language?: string) {
+    const listed = await this.listTemplates();
+    if (!listed.ok) return null;
+    const lang = (language || this.templateLanguage).toLowerCase();
+    const rows = (listed.data || []).filter(
+      (t) => String(t.name || '') === name,
+    );
+    return (
+      rows.find((t) => String(t.language || '').toLowerCase() === lang) ||
+      rows[0] ||
+      null
+    );
+  }
+
+  /**
+   * IMAGE when the template header is an image.
+   * NONE when the template exists and has no image header.
+   * UNKNOWN when the template list could not be loaded.
+   */
+  private async headerFormatFor(
+    templateName: string,
+    language: string,
+  ): Promise<'IMAGE' | 'NONE' | 'UNKNOWN'> {
+    const listed = await this.listTemplates();
+    if (!listed.ok) return 'UNKNOWN';
+
+    const template = await this.findTemplate(templateName, language);
+    if (!template) return 'UNKNOWN';
+
+    const components = template.components as
+      | Array<{ type?: string; format?: string }>
+      | undefined;
+    const header = (components || []).find(
+      (component) => (component.type || '').toUpperCase() === 'HEADER',
+    );
+    if (!header) return 'NONE';
+    return (header.format || '').toUpperCase() === 'IMAGE' ? 'IMAGE' : 'NONE';
+  }
+
   /** Create required campaign templates on the WABA (idempotent-ish). */
   async ensureCampaignTemplates() {
     if (!this.token) {
@@ -444,6 +561,7 @@ export class WhatsappService {
       };
     }
 
+    this.templateListCache = null;
     const listed = await this.listTemplates();
     const wabaId = listed.wabaId || this.wabaId;
     if (!wabaId) {
@@ -478,6 +596,13 @@ export class WhatsappService {
         examples: [['Prasanth', '15th March', '125000']],
       },
       {
+        name: 'diil_tmt_payment_due',
+        category: 'UTILITY',
+        allowCategoryChange: false,
+        body: 'Hello {{1}}, your Diil TMT payment is still pending. Please complete it by {{2}}. Pending amount: INR {{3}}. The next dispatch will be processed only after this payment is received.',
+        examples: [['Hari Dealer', '10 December', '1250000']],
+      },
+      {
         name: this.templateNameForCampaign('custom'),
         category: 'MARKETING',
         body: 'Dear {{1}}\nThank you for your business with Diil TMT.',
@@ -507,6 +632,9 @@ export class WhatsappService {
             name: def.name,
             language,
             category: def.category,
+            ...('allowCategoryChange' in def
+              ? { allow_category_change: def.allowCategoryChange }
+              : {}),
             components: [
               {
                 type: 'BODY',
@@ -530,6 +658,8 @@ export class WhatsappService {
         });
       }
     }
+
+    this.templateListCache = null;
 
     return {
       ok: true,

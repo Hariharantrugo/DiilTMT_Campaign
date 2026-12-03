@@ -70,6 +70,9 @@ export class Campaign {
   @Prop({ default: 0 })
   failedCount: number;
 
+  @Prop()
+  deliveryNote?: string;
+
   @Prop({ type: Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;
 }

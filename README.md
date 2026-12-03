@@ -42,7 +42,20 @@ npm install
 npm run dev
 ```
 
-App: `http://localhost:5173`
+App: `http://localhost:5173` (proxies `/api` to the backend)
+
+## Deploy both together
+
+One process serves the API and the built UI.
+
+```bash
+npm install --prefix backend
+npm install --prefix frontend
+npm run build
+npm start
+```
+
+Open `http://localhost:3000`. The React app and `/api` are on that same address, so the deployed UI calls `/api` on its own host. Set `PORT` and `MONGODB_URI` in `backend/.env` for the server you deploy to. `FRONTEND_URL` is only needed when the UI is hosted on a different origin (comma-separated if there is more than one).
 
 ## WhatsApp credentials
 

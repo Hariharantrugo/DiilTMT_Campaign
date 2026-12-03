@@ -182,6 +182,9 @@ export default function CampaignComposer({ type }) {
           <p className="eyebrow">{meta.eyebrow}</p>
           <h1>{meta.title}</h1>
           <p className="lede">{meta.lede}</p>
+          {templates?.notices?.[type] && (
+            <p className="hint">{templates.notices[type]}</p>
+          )}
         </div>
       </header>
 
@@ -296,6 +299,7 @@ export default function CampaignComposer({ type }) {
             Status: <strong>{result.status}</strong> · Sent {result.sentCount} · Failed{' '}
             {result.failedCount}
           </p>
+          {result.deliveryNote && <p className="hint">{result.deliveryNote}</p>}
           <div className="table-wrap">
             <table>
               <thead>
