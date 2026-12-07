@@ -356,6 +356,46 @@ export class WhatsappService {
     }
   }
 
+  /** Meta utility template for payment (no opt-in). Override via WHATSAPP_TEMPLATE_PAYMENT_UTILITY. */
+  utilityPaymentTemplateName(): string {
+    return (
+      this.config.get<string>('WHATSAPP_TEMPLATE_PAYMENT_UTILITY') ||
+      'diiltmtpaymentdue'
+    );
+  }
+
+  private templateIsApproved(status?: string): boolean {
+    const normalized = String(status || '').toUpperCase();
+    return normalized === 'APPROVED' || normalized === 'ACTIVE';
+  }
+
+  /**
+   * Approved utility payment template + language from Meta (e.g. en vs en_US).
+   * Returns null while pending or missing.
+   */
+  async resolveUtilityPaymentTemplate(): Promise<{
+    name: string;
+    language: string;
+    category: 'UTILITY';
+  } | null> {
+    const name = this.utilityPaymentTemplateName();
+    const template = (await this.findTemplate(name)) as {
+      status?: string;
+      category?: string;
+      language?: string;
+    } | null;
+    if (!template) return null;
+
+    const category = String(template.category || '').toUpperCase();
+    const status = String(template.status || '').toUpperCase();
+    if (category !== 'UTILITY' || !this.templateIsApproved(status)) {
+      return null;
+    }
+
+    const language = String(template.language || this.templateLanguage);
+    return { name, language, category: 'UTILITY' };
+  }
+
   templateNameForCampaign(
     type: 'payment_reminder' | 'live_price' | 'custom',
   ): string {
@@ -596,7 +636,7 @@ export class WhatsappService {
         examples: [['Prasanth', '15th March', '125000']],
       },
       {
-        name: 'diil_tmt_payment_due',
+        name: this.utilityPaymentTemplateName(),
         category: 'UTILITY',
         allowCategoryChange: false,
         body: 'Hello {{1}}, your Diil TMT payment is still pending. Please complete it by {{2}}. Pending amount: INR {{3}}. The next dispatch will be processed only after this payment is received.',
@@ -762,6 +802,7 @@ export class WhatsappService {
       templates: {
         live_price: this.templateNameForCampaign('live_price'),
         payment_reminder: this.templateNameForCampaign('payment_reminder'),
+        payment_reminder_utility: this.utilityPaymentTemplateName(),
         custom: this.templateNameForCampaign('custom'),
       },
       tokenConfigured: Boolean(this.token),

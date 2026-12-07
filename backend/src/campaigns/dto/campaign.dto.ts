@@ -68,8 +68,8 @@ export class PreviewMessageDto {
 export const DEFAULT_PAYMENT_TEMPLATE =
   'Hii {customerName}, your payment is still pending. Please complete it by day {dueDay}-({outstandingAmount}). The next dispatch will not be processed until payment is received.';
 
-/** Body-only utility template. Delivered without the customer messaging first. */
-export const UTILITY_PAYMENT_TEMPLATE_NAME = 'diil_tmt_payment_due';
+/** Default utility payment template name on Meta (override with WHATSAPP_TEMPLATE_PAYMENT_UTILITY). */
+export const UTILITY_PAYMENT_TEMPLATE_NAME = 'diiltmtpaymentdue';
 
 export const UTILITY_PAYMENT_TEMPLATE =
   'Hello {customerName}, your Diil TMT payment is still pending. Please complete it by {dueDay}. Pending amount: INR {outstandingAmount}. The next dispatch will be processed only after this payment is received.';

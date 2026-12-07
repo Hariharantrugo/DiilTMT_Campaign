@@ -15,7 +15,6 @@ import {
   DEFAULT_PAYMENT_TEMPLATE,
   PreviewMessageDto,
   UTILITY_PAYMENT_TEMPLATE,
-  UTILITY_PAYMENT_TEMPLATE_NAME,
 } from './dto/campaign.dto';
 import {
   Campaign,
@@ -35,6 +34,22 @@ export class CampaignsService {
   async getTemplates() {
     const payment = await this.outgoingTemplate(CampaignType.PAYMENT_REMINDER);
     const utility = payment.category === 'UTILITY';
+    const utilityName = this.whatsappService.utilityPaymentTemplateName();
+    const utilityMeta = (await this.whatsappService.findTemplate(utilityName)) as
+      | { status?: string; category?: string; language?: string }
+      | null;
+
+    let paymentNotice = utility
+      ? 'Customers receive this payment reminder directly. They do not need to message the business number first.'
+      : 'This payment template is still a WhatsApp marketing template. Customers receive it only after they message the business number (for example Hi).';
+
+    if (!utility && utilityMeta?.status) {
+      const status = String(utilityMeta.status).toUpperCase();
+      if (status === 'PENDING') {
+        paymentNotice += ` Utility template "${utilityName}" is pending Meta approval; until then marketing template "${payment.name}" is used.`;
+      }
+    }
+
     return {
       payment_reminder: utility
         ? UTILITY_PAYMENT_TEMPLATE
@@ -48,10 +63,18 @@ export class CampaignsService {
         '{livePricePerMt}',
         '{customMessage}',
       ],
+      paymentUtility: {
+        name: utilityName,
+        status: utilityMeta?.status || 'NOT_FOUND',
+        category: utilityMeta?.category,
+        language: utilityMeta?.language,
+        inUse: utility,
+        marketingFallback: this.whatsappService.templateNameForCampaign(
+          'payment_reminder',
+        ),
+      },
       notices: {
-        payment_reminder: utility
-          ? 'Customers receive this payment reminder directly. They do not need to message the business number first.'
-          : 'This payment template is still a WhatsApp marketing template. Customers receive it only after they message the business number (for example Hi).',
+        payment_reminder: paymentNotice,
         live_price:
           'This is a WhatsApp marketing template. Customers receive the price only after they have messaged the business number once.',
         custom:
@@ -170,6 +193,7 @@ export class CampaignsService {
         customer,
         message,
         outgoing.name,
+        outgoing.language,
       );
 
       if (sendResult.success) {
@@ -215,27 +239,26 @@ export class CampaignsService {
   }
 
   /**
-   * Payment reminders use the utility template diil_tmt_payment_due once Meta
-   * has approved it. That template is delivered without a prior customer reply.
-   * Live price and custom stay marketing templates: WhatsApp delivers those
-   * only after the customer has messaged the business number.
+   * Payment reminders use the configured utility template once Meta has approved it.
+   * Live price and custom stay marketing templates.
    */
   private async outgoingTemplate(type: CampaignType): Promise<{
     name: string;
     category: 'UTILITY' | 'MARKETING';
+    language?: string;
   }> {
     const configured = this.whatsappService.templateNameForCampaign(type);
     if (type !== CampaignType.PAYMENT_REMINDER) {
       return { name: configured, category: 'MARKETING' };
     }
 
-    const utility = (await this.whatsappService.findTemplate(
-      UTILITY_PAYMENT_TEMPLATE_NAME,
-    )) as { status?: string; category?: string } | null;
-    const status = String(utility?.status || '').toUpperCase();
-    const category = String(utility?.category || '').toUpperCase();
-    if (utility && status === 'APPROVED' && category === 'UTILITY') {
-      return { name: UTILITY_PAYMENT_TEMPLATE_NAME, category: 'UTILITY' };
+    const utility = await this.whatsappService.resolveUtilityPaymentTemplate();
+    if (utility) {
+      return {
+        name: utility.name,
+        category: 'UTILITY',
+        language: utility.language,
+      };
     }
 
     return { name: configured, category: 'MARKETING' };
@@ -246,11 +269,12 @@ export class CampaignsService {
     category: 'UTILITY' | 'MARKETING',
     sender: string,
   ): string {
+    const utilityName = this.whatsappService.utilityPaymentTemplateName();
     if (category === 'UTILITY') {
-      return `Payment reminder uses the utility template. Customers receive it on WhatsApp without messaging ${sender} first.`;
+      return `Payment reminder uses utility template "${utilityName}". Customers receive it on WhatsApp without messaging ${sender} first.`;
     }
     if (type === CampaignType.PAYMENT_REMINDER) {
-      return `Payment reminder is still the marketing template. WhatsApp delivers it only after the customer messages ${sender} (for example Hi). The utility template diil_tmt_payment_due must be approved before this changes.`;
+      return `Payment reminder uses marketing template "${this.whatsappService.templateNameForCampaign('payment_reminder')}". WhatsApp may deliver only after the customer messages ${sender} (for example Hi). Approve utility template "${utilityName}" on Meta to change this.`;
     }
     return `This campaign uses a marketing template. WhatsApp delivers it only after the customer has messaged ${sender} once.`;
   }
@@ -264,6 +288,7 @@ export class CampaignsService {
     customer: CustomerDocument,
     renderedMessage: string,
     templateName: string,
+    templateLanguage?: string,
   ) {
 
     // Built-in Meta test template has no variables / no image header
@@ -272,6 +297,7 @@ export class CampaignsService {
         customer.whatsappNumber,
         templateName,
         [],
+        templateLanguage,
       );
     }
 
@@ -305,6 +331,7 @@ export class CampaignsService {
       customer.whatsappNumber,
       templateName,
       bodyParams,
+      templateLanguage,
     );
   }
 
